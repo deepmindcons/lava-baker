@@ -67,8 +67,15 @@ const REFUNDED = 'Возврат';
 const L_STATUS = 5, L_TG = 6, L_ID = 7, L_TARIFF = 8;
 
 const PAY_HEADER = ['Создан', 'Telegram ID', 'Почта', 'Оффер', 'Сумма', 'Валюта', 'ID счёта', 'Статус', 'Ссылка на оплату', 'Промокод',
-                    'Telegram ID (число)', 'Команда в боте'];
-const P_TID = 11, P_SENT = 12;   // номера колонок листа «Счета»
+                    'Telegram ID (число)', 'Команда в боте', 'Способ оплаты'];
+const P_TID = 11, P_SENT = 12, P_METHOD = 13;   // номера колонок листа «Счета»
+
+// Способы оплаты, кроме обычной карты (поля запроса POST /api/v3/invoice — по документации Lava).
+// Их нужно включить в Lava → «Платёжные настройки» профиля.
+const PAY_METHODS = {
+  PAYPAL: { title: 'PayPal', currencies: ['EUR', 'USD'], request: { paymentProvider: 'PAYPAL' } },
+  SBP: { title: 'СБП', currencies: ['RUB'], request: { paymentProvider: 'PAY2ME', paymentMethod: 'SBP' } },
+};
 
 // Как часто перепроверять неоплаченные счета (вебхук сообщает об оплатах сразу, проверки — страховка)
 const FRESH_AGE = 60 * 60 * 1000;            // счета младше часа — при каждой проверке (раз в 5 минут)
@@ -214,7 +221,11 @@ function api(p) {
     const uid = String(p.uid || '').trim();
     // Числовой Telegram ID из бота — по нему скрипт после оплаты запускает команду выдачи доступа
     const tid = /^\d{3,15}$/.test(String(p.tid || '').trim()) ? String(p.tid).trim() : '';
-    const currency = String(p.cur || 'RUB').trim().toUpperCase();
+    // Отдельные способы оплаты (см. PAY_METHODS): PayPal — в долларах или евро, СБП — в рублях
+    const m = String(p.method || '').trim().toUpperCase();
+    const method = PAY_METHODS[m] ? m : '';
+    let currency = String(p.cur || 'RUB').trim().toUpperCase();
+    if (method && PAY_METHODS[method].currencies.indexOf(currency) < 0) currency = PAY_METHODS[method].currencies[0];
     const promo = String(p.promo || '').trim().toUpperCase();
     if (!validEmail) return { ok: false, error: 'email', message: 'Не удалось определить вашу почту. Вернитесь в бот и введите почту ещё раз.' };
     if (promo && !/^[A-Z0-9_-]{3,36}$/.test(promo)) {
@@ -227,12 +238,15 @@ function api(p) {
       return { ok: false, error: 'paid', message: PAID_MESSAGE };
     }
     try {
-      const inv = getOrCreateInvoice(email, uid, offerId, currency, promo, tid);
-      writeLog(null, 'PAY', { status: 'redirect', tariff: tariffName, email: email, uid: uid, promo: promo, invoice: inv.id });
+      const inv = getOrCreateInvoice(email, uid, offerId, currency, promo, tid, method);
+      writeLog(null, 'PAY', { status: 'redirect', tariff: tariffName, method: method || 'card', email: email, uid: uid, promo: promo, invoice: inv.id });
       return { ok: true, paymentUrl: inv.paymentUrl };
     } catch (err) {
       const msg = String(err.message || err);
-      writeLog(null, 'PAY', { status: 'error', tariff: tariffName, email: email, uid: uid, promo: promo, error: msg });
+      writeLog(null, 'PAY', { status: 'error', tariff: tariffName, method: method || 'card', email: email, uid: uid, promo: promo, error: msg });
+      if (method && !promo && / 400: /.test(msg)) {
+        return { ok: false, error: 'method', message: 'Оплата через ' + PAY_METHODS[method].title + ' сейчас недоступна. Выберите другой способ оплаты.' };
+      }
       if (promo && / 400: /.test(msg)) {
         return { ok: false, error: 'promo', message: 'Промокод не подошёл. Проверьте его или оплатите без промокода.' };
       }
@@ -302,9 +316,10 @@ function returnUrls(email, uid, offerId, tid) {
 }
 
 /** Счёт для человека: повторно использует неоплаченный счёт за последние 12 часов. */
-function getOrCreateInvoice(email, uid, offerId, currency, promo, tid) {
+function getOrCreateInvoice(email, uid, offerId, currency, promo, tid, method) {
   promo = promo || '';
   tid = tid || '';
+  method = method || '';
   if (!offerId || offerId.indexOf('ВСТАВЬТЕ') === 0) {
     throw new Error('Не указан ID цены тарифа в TARIFFS вверху скрипта.');
   }
@@ -322,7 +337,8 @@ function getOrCreateInvoice(email, uid, offerId, currency, promo, tid) {
         const r = rows[i];
         const fresh = (Date.now() - new Date(r[0]).getTime()) < 12 * 3600 * 1000;
         if (fresh && r[2] === email && String(r[1]) === uid && r[3] === offerId && r[5] === currency &&
-            r[7] === 'ожидает оплаты' && r[8] && String(r[9] || '') === promo) {
+            r[7] === 'ожидает оплаты' && r[8] && String(r[9] || '') === promo &&
+            String(r[P_METHOD - 1] || '') === method) {
           if (tid && !r[P_TID - 1]) sheet.getRange(i + 2, P_TID).setValue("'" + tid);
           reuse = { row: i + 2, id: r[6], paymentUrl: r[8] };
           break;
@@ -361,7 +377,8 @@ function getOrCreateInvoice(email, uid, offerId, currency, promo, tid) {
       currency: currency,
       buyerLanguage: 'RU',
       clientUtm: { utm_source: 'puzzlebot', utm_content: uid },
-    }, promo ? { promoCode: promo } : {}, returnUrls(email, uid, offerId, tid))),
+    }, promo ? { promoCode: promo } : {}, method ? PAY_METHODS[method].request : {},
+       returnUrls(email, uid, offerId, tid))),
     muteHttpExceptions: true,
   };
   let code = 0, text = '';
@@ -391,7 +408,7 @@ function getOrCreateInvoice(email, uid, offerId, currency, promo, tid) {
   lock.waitLock(25000);
   try {
     sheet.appendRow([new Date(), uid, email, offerId, Number(money.amount) || '', String(money.currency || currency),
-                     data.id, 'ожидает оплаты', data.paymentUrl, promo, tid ? "'" + tid : '', '']);
+                     data.id, 'ожидает оплаты', data.paymentUrl, promo, tid ? "'" + tid : '', '', method]);
   } finally {
     lock.releaseLock();
   }

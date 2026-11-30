@@ -19,6 +19,7 @@
   .opt span { display:block; text-align:center; padding:14px 8px; border:1.5px solid var(--line); border-radius:12px; font-size:17px; cursor:pointer; }
   .opt input:checked + span { border-color:var(--fg); background:var(--fg); color:#fff; }
   .skel { flex:1; height:54px; border-radius:12px; background:#f2f2f2; }
+  .opts.small .opt span { font-size:16px; padding:12px 8px; }
   input[type=text] { width:100%; padding:14px; border:1.5px solid var(--line); border-radius:12px; font-size:17px; text-transform:uppercase; margin-bottom:22px; }
   button, .btn { display:block; width:100%; padding:16px; border:0; border-radius:14px; background:var(--fg); color:#fff; font-size:18px; cursor:pointer; text-align:center; text-decoration:none; }
   button:disabled { opacity:.6; cursor:default; }
@@ -43,6 +44,8 @@
     <div class="err" id="err" hidden></div>
     <p class="lbl">Валюта</p>
     <div class="opts" id="opts"><div class="skel"></div><div class="skel"></div></div>
+    <p class="lbl">Способ оплаты</p>
+    <div class="opts small" id="methods"></div>
     <p class="lbl">Промокод (если есть)</p>
     <input type="text" id="promo" autocomplete="off" autocapitalize="characters" spellcheck="false">
     <button type="submit" id="go">Перейти к оплате</button>
@@ -148,11 +151,12 @@ function showForm(error) {
   $('pay').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var cur = (document.querySelector('input[name=cur]:checked') || {}).value || 'RUB';
+    var method = (document.querySelector('input[name=method]:checked') || {}).value || '';
     var promo = $('promo').value.trim().toUpperCase();
     setError('');
     $('go').disabled = true;
     $('go').textContent = 'Создаём оплату…';
-    api({ api: 'invoice', uid: uid, tid: tid, email: email, offer: offer, cur: cur, promo: promo }).then(function (d) {
+    api({ api: 'invoice', uid: uid, tid: tid, email: email, offer: offer, cur: cur, promo: promo, method: method }).then(function (d) {
       if (d && d.ok && d.paymentUrl) { location.href = d.paymentUrl; return; }
       fail((d && d.message) || 'Не получилось создать оплату. Попробуйте ещё раз.');
     }, function () { fail('Нет связи. Проверьте интернет и попробуйте ещё раз.'); });
@@ -172,6 +176,32 @@ function renderPrices(prices) {
     var span = document.createElement('span');
     var sum = p.amount != null && p.amount !== '' ? Number(p.amount).toLocaleString('ru-RU') + ' ' : '';
     span.textContent = sum + (SIGNS[p.currency] || p.currency);
+    label.appendChild(input); label.appendChild(span); box.appendChild(label);
+    input.addEventListener('change', renderMethods);
+  });
+  renderMethods();
+}
+
+function renderMethods() {
+  // Способы оплаты для выбранной валюты: '' — карта, SBP — СБП (рубли), PAYPAL — PayPal (доллары и евро)
+  var METHODS = {
+    RUB: [['', 'Картой'], ['SBP', 'СБП']],
+    USD: [['', 'Картой'], ['PAYPAL', 'PayPal']],
+    EUR: [['', 'Картой'], ['PAYPAL', 'PayPal']]
+  };
+  var cur = (document.querySelector('input[name=cur]:checked') || {}).value || 'RUB';
+  var list = METHODS[cur] || [['', 'Картой']];
+  var was = (document.querySelector('input[name=method]:checked') || {}).value || '';
+  if (!list.some(function (m) { return m[0] === was; })) was = '';
+  var box = $('methods');
+  box.innerHTML = '';
+  list.forEach(function (m) {
+    var label = document.createElement('label');
+    label.className = 'opt';
+    var input = document.createElement('input');
+    input.type = 'radio'; input.name = 'method'; input.value = m[0]; input.checked = m[0] === was;
+    var span = document.createElement('span');
+    span.textContent = m[1];
     label.appendChild(input); label.appendChild(span); box.appendChild(label);
   });
 }
