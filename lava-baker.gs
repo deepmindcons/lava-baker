@@ -7,7 +7,8 @@
  *  • оплаченные записывает на лист «Lava.top»: дата, почта, сумма, валюта, статус, тариф;
  *  • на листе «PuzzleBot» в столбце E «Оплата» ставит «Успешно» / «Нет оплаты»
  *    (по почте, а если почта другая — по тегу Telegram);
- *  • после оплаты сам запускает в PuzzleBot команду выдачи доступа (одна для всех цен).
+ *  • после оплаты сам запускает в PuzzleBot команду выдачи доступа: на встречу (1750, 2750, 3750)
+ *    или на запись (2500, после мероприятия).
  *
  * Настройка — только блок ниже. После вставки: меню «Lava» → «1. Включить автопроверку».
  */
@@ -34,16 +35,25 @@ const PUZZLEBOT_TOKEN = 'ВСТАВЬТЕ_СЮДА_API_ТОКЕН_PUZZLEBOT';
 //    Точное название команды в PuzzleBot, которая выдаёт доступ (и ставит категорию «доступ получен»).
 //    Вписывайте только в Apps Script, в GitHub название команды не храним.
 const ACCESS_COMMAND = 'ВСТАВЬТЕ_СЮДА_НАЗВАНИЕ_КОМАНДЫ';
+//    Команда, которая выдаёт запись встречи (для покупок записи за 2500 после мероприятия).
+const RECORD_COMMAND = 'ВСТАВЬТЕ_КОМАНДУ_ЗАПИСИ';
+
+// После мероприятия у цены 7a7b5e0b… сменили сумму 1750 → 2500 (теперь это покупка записи).
+// Счета по этой цене, созданные раньше этого момента, — участие за 1750, позже — запись за 2500.
+const RECORD_SINCE = new Date('2026-12-04T09:30:00+03:00');
 
 // 7. Тарифы. offer — ID цены в Lava (меню «Lava» → «Показать продукты и цены Lava»),
 //    sheet — лист регистраций, command — какую команду бота запустить после оплаты.
 //    was — прежние названия (цены) тарифа, если цену поменяете: старые оплаты засчитаются так же.
+//    since / until — с какого и до какого момента счёт по этой цене относится к тарифу
+//    (нужно, когда у той же цены в Lava поменяли сумму).
 //    Первый тариф — цена по умолчанию, если в ссылке не указан offer.
 const REG_SHEET = 'PuzzleBot';
 const TARIFFS = [
-  { name: '1750', offer: '7a7b5e0b-f5d3-404b-9692-c15b1eaa244b', sheet: REG_SHEET, command: ACCESS_COMMAND },
+  { name: '1750', offer: '7a7b5e0b-f5d3-404b-9692-c15b1eaa244b', sheet: REG_SHEET, command: ACCESS_COMMAND, until: RECORD_SINCE },
   { name: '2750', offer: 'd8a6b75e-2c4d-4cbf-b013-c69dcd4de923', sheet: REG_SHEET, command: ACCESS_COMMAND },
   { name: '3750', offer: 'b39309a1-7ddc-4a6d-a06d-fe398a2d18d5', sheet: REG_SHEET, command: ACCESS_COMMAND },
+  { name: '2500', offer: '7a7b5e0b-f5d3-404b-9692-c15b1eaa244b', sheet: REG_SHEET, command: RECORD_COMMAND, since: RECORD_SINCE },
 ];
 const DEFAULT_OFFER_ID = TARIFFS[0].offer;
 
@@ -86,10 +96,17 @@ const PRICES_REFRESH_EVERY = 30 * 60 * 1000;  // как часто обновл�
 const LAVA_TRIES = 3;                        // попыток создать счёт, если Lava временно сбоит
 
 
-/** Тариф по ID цены Lava (или null). */
-function tariffByOffer(offerId) {
+/** Тариф по ID цены Lava и времени создания счёта (по умолчанию — сейчас), или null. */
+function tariffByOffer(offerId, when) {
   offerId = String(offerId || '');
-  for (let i = 0; i < TARIFFS.length; i++) if (TARIFFS[i].offer === offerId) return TARIFFS[i];
+  const t = when ? new Date(when).getTime() : Date.now();
+  for (let i = 0; i < TARIFFS.length; i++) {
+    const x = TARIFFS[i];
+    if (x.offer !== offerId) continue;
+    if (!isNaN(t) && x.since && t < x.since.getTime()) continue;
+    if (!isNaN(t) && x.until && t >= x.until.getTime()) continue;
+    return x;
+  }
   return null;
 }
 
@@ -279,7 +296,7 @@ function alreadyPaid(email, tid, tariff) {
   const pay = paySheet();
   if (pay.getLastRow() < 2) return false;
   return pay.getRange(2, 1, pay.getLastRow() - 1, PAY_HEADER.length).getValues().some(function (r) {
-    return r[7] === 'оплачен' && String(r[P_TID - 1] || '').replace(/^'/, '') === tid && same(tariffByOffer(r[3]));
+    return r[7] === 'оплачен' && String(r[P_TID - 1] || '').replace(/^'/, '') === tid && same(tariffByOffer(r[3], r[0]));
   });
 }
 
@@ -487,7 +504,7 @@ function syncInvoices(onlyEmail, full) {
           : [];
         const at = ids.indexOf(String(r[6]));
         if (at < 0) {
-          const t = tariffByOffer(r[3]);
+          const t = tariffByOffer(r[3], r[0]);
           lava.appendRow([
             x.inv.datetime ? new Date(x.inv.datetime) : new Date(), r[2],
             r[4], String(r[5]).toUpperCase(), PAID, r[1], r[6], t ? t.name : '',
@@ -495,7 +512,7 @@ function syncInvoices(onlyEmail, full) {
         } else {
           // Оплату уже записал вебхук — допишем Telegram и тариф
           if (!lava.getRange(at + 2, L_TG).getValue()) lava.getRange(at + 2, L_TG).setValue(r[1]);
-          const t = tariffByOffer(r[3]);
+          const t = tariffByOffer(r[3], r[0]);
           if (t && !lava.getRange(at + 2, L_TARIFF).getValue()) lava.getRange(at + 2, L_TARIFF).setValue(t.name);
         }
         sheet.getRange(x.row, 8).setValue('оплачен');
@@ -533,7 +550,7 @@ function deliverAccess() {
     const done = {};
     const key = function (tid, cmd) { return tid + '|' + cmd; };
     rows.forEach(function (r) {
-      const t = tariffByOffer(r[3]);
+      const t = tariffByOffer(r[3], r[0]);
       const tid = String(r[P_TID - 1] || '').replace(/^'/, '');
       if (t && String(r[P_SENT - 1]).indexOf('отправлено') === 0) done[key(tid, t.command)] = true;
     });
@@ -556,7 +573,7 @@ function deliverAccess() {
       if (r[7] !== 'оплачен' || !/^\d+$/.test(tid) || mark.indexOf('отправлено') === 0) return;
       const tries = (mark.match(/^ошибка (\d)/) || [])[1] | 0;
       if (tries >= 3) return;
-      const t = tariffByOffer(r[3]);
+      const t = tariffByOffer(r[3], r[0]);
       if (!t) {
         if (!mark) sheet.getRange(i + 2, P_SENT).setValue('ошибка 3/3: неизвестный тариф');
         return;
@@ -599,15 +616,15 @@ function puzzleSendCommand(tid, command) {
   }
 }
 
-/** Меню: проверить связь с PuzzleBot — отправить команду выдачи доступа на ваш Telegram ID. */
+/** Меню: проверить связь с PuzzleBot — отправить команду выдачи записи на ваш Telegram ID. */
 function testBotCommand() {
   const ui = SpreadsheetApp.getUi();
-  const ans = ui.prompt('Проверка автовыдачи', 'Ваш числовой Telegram ID (команда «' + ACCESS_COMMAND + '» придёт вам в бот):',
+  const ans = ui.prompt('Проверка автовыдачи', 'Ваш числовой Telegram ID (команда «' + RECORD_COMMAND + '» придёт вам в бот):',
     ui.ButtonSet.OK_CANCEL);
   if (ans.getSelectedButton() !== ui.Button.OK) return;
   const tid = ans.getResponseText().trim();
   if (!/^\d+$/.test(tid)) { ui.alert('Нужен числовой ID, только цифры.'); return; }
-  const res = puzzleSendCommand(tid, ACCESS_COMMAND);
+  const res = puzzleSendCommand(tid, RECORD_COMMAND);
   ui.alert(res.ok ? 'Готово: команда отправлена, проверьте бота.' : 'Не получилось: ' + res.error);
 }
 
@@ -722,7 +739,7 @@ function savePayment(p) {
       if (String(rows[i][6]) === contractId) {
         payRow = i + 2;
         tg = rows[i][1];
-        tariff = tariffByOffer(rows[i][3]) || tariff;
+        tariff = tariffByOffer(rows[i][3], rows[i][0]) || tariff;
         break;
       }
     }
