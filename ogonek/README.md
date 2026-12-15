@@ -6,7 +6,7 @@
 
 1. До добавления ключей ограничьте доступ к таблице «Огонек 2026» владельцем и доверенными редакторами. Редакторы таблицы могут менять привязанный скрипт. Для записи регистраций дайте доступ учётной записи интеграции PuzzleBot.
 2. В таблице откройте **Расширения → Apps Script** и вставьте весь файл `Ogonek.gs` в `Code.gs`.
-3. Заполните блок `SETTINGS` в начале файла. Впишите ключ Lava в `LAVA_API_KEY`, токен PuzzleBot в `PUZZLEBOT_TOKEN`, название команды в `ACCESS_COMMAND` и свой секрет вебхука в `SECRET`. Если у тарифов разная выдача, используйте `COMMAND_1500`, `COMMAND_2500`, `COMMAND_3500`. В `EMAIL_VARIABLE` укажите имя переменной, где бот сохраняет почту покупателя. По умолчанию это `email_ogonek`. Настройки с ключами сохраняйте только в своей копии Apps Script.
+3. Заполните блок `SETTINGS` в начале файла. Впишите ключ Lava в `LAVA_API_KEY`, токен PuzzleBot в `PUZZLEBOT_TOKEN`, название команды в `ACCESS_COMMAND` и свой секрет вебхука в `SECRET`. Если у тарифов разная выдача, используйте `COMMAND_1500`, `COMMAND_2500`, `COMMAND_3500`. В `EMAIL_VARIABLE` укажите имя переменной, где бот сохраняет почту покупателя. По умолчанию это `email_ogonek26`. Настройки с ключами сохраняйте только в своей копии Apps Script.
 4. Сохраните проект и обновите страницу таблицы. Выберите **Огонёк → Включить проверку оплат** и подтвердите доступ. Скрипт сверит три тарифа с каталогом Lava, привяжется к таблице и установит проверку каждые пять минут.
 5. В Apps Script выберите **Развернуть → Новое развертывание → Веб-приложение**. Выполнять от имени владельца, доступ для всех, включая покупателей без входа в Google.
 6. Скопируйте публичный URL нового развёртывания (с окончанием `/exec`) в константу `SCRIPT_URL` файла `docs/ogonek/index.html` в ветке `main`. После публикации GitHub Pages страница сможет создавать счета.
@@ -19,11 +19,11 @@
 
 | Тариф | Ссылка кнопки |
 |---|---|
-| 1 500 ₽ | `https://deepmindcons.github.io/lava-baker/ogonek/?tariff=1500&uid={{USERNAME_TEXT}}&tid={{USER_ID_TEXT}}&email={{email_ogonek}}` |
-| 2 500 ₽ | `https://deepmindcons.github.io/lava-baker/ogonek/?tariff=2500&uid={{USERNAME_TEXT}}&tid={{USER_ID_TEXT}}&email={{email_ogonek}}` |
-| 3 500 ₽ | `https://deepmindcons.github.io/lava-baker/ogonek/?tariff=3500&uid={{USERNAME_TEXT}}&tid={{USER_ID_TEXT}}&email={{email_ogonek}}` |
+| 1 500 ₽ | `https://deepmindcons.github.io/lava-baker/ogonek/?tariff=1500&uid={{USERNAME_TEXT}}&tid={{USER_ID_TEXT}}&email={{email_ogonek26}}` |
+| 2 500 ₽ | `https://deepmindcons.github.io/lava-baker/ogonek/?tariff=2500&uid={{USERNAME_TEXT}}&tid={{USER_ID_TEXT}}&email={{email_ogonek26}}` |
+| 3 500 ₽ | `https://deepmindcons.github.io/lava-baker/ogonek/?tariff=3500&uid={{USERNAME_TEXT}}&tid={{USER_ID_TEXT}}&email={{email_ogonek26}}` |
 
-Для проверки статуса из бота используйте `АДРЕС_EXEC?api=check&tariff=1500&email={{email_ogonek}}&format=text`, подставив нужный тариф. Ответ — `paid` или `unpaid`. Выдачу выполняет скрипт по числовому Telegram ID оплаченного счёта. Кнопка возврата ведёт в тот же бот, что и в проекте «Ян Бейкер», `@deepmindco_bot`.
+Для проверки статуса из бота используйте `АДРЕС_EXEC?api=check&tariff=1500&email={{email_ogonek26}}&format=text`, подставив нужный тариф. Ответ — `paid` или `unpaid`. Выдачу выполняет скрипт по числовому Telegram ID оплаченного счёта. Кнопка возврата ведёт в тот же бот, что и в проекте «Ян Бейкер», `@deepmindco_bot`.
 
 ## Листы
 
