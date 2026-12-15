@@ -10,7 +10,7 @@ const SETTINGS = {
   COMMAND_1500: '',       // только если у тарифа своя команда
   COMMAND_2500: '',
   COMMAND_3500: '',
-  EMAIL_VARIABLE: 'email_ogonek'  // имя переменной почты в PuzzleBot без скобок
+  EMAIL_VARIABLE: 'email_ogonek26'  // имя переменной почты в PuzzleBot без скобок
 };
 const cfg = Object.assign({}, PropertiesService.getScriptProperties().getProperties(),
   Object.fromEntries(Object.entries(SETTINGS).filter(([, value]) => value.trim() !== '')));
@@ -48,7 +48,7 @@ function onOpen() {
 
 function showBotLinks_() {
   const ui = SpreadsheetApp.getUi();
-  const name = String(cfg.EMAIL_VARIABLE || 'email_ogonek').trim();
+  const name = String(cfg.EMAIL_VARIABLE || 'email_ogonek26').trim();
   if (!name || /[{}&#?\s]/.test(name)) {
     ui.alert('Впишите в EMAIL_VARIABLE имя переменной почты без пробелов и скобок.');
     return;
