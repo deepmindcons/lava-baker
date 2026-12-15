@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<base target="_top"><title>Голубой огонёк · Оплата</title>
+<style>
+  :root { --fg:#213e68; --muted:#666; --line:#ddd; --bg:#fff; --err-bg:#fdecec; --err:#a11; --ok:#2a9d74; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--fg); }
+  .box { max-width:420px; margin:0 auto; padding:32px 16px 40px; }
+  h1 { font-size:22px; margin:0 0 6px; }
+  .mail { color:var(--muted); font-size:15px; margin:0 0 24px; word-break:break-all; }
+  .lbl { font-size:15px; color:#444; margin:0 0 8px; }
+  .opts { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:22px; min-height:54px; }
+  .opt { flex:1; min-width:90px; }
+  .opt input { position:absolute; opacity:0; pointer-events:none; }
+  .opt span { display:block; text-align:center; padding:14px 8px; border:1.5px solid var(--line); border-radius:12px; font-size:17px; cursor:pointer; }
+  .opt input:checked + span { border-color:var(--fg); background:var(--fg); color:#fff; }
+  .skel { flex:1; height:54px; border-radius:12px; background:#f2f2f2; }
+  .opts.small .opt span { font-size:16px; padding:12px 8px; }
+  input[type=text] { width:100%; padding:14px; border:1.5px solid var(--line); border-radius:12px; font-size:17px; text-transform:uppercase; margin-bottom:22px; }
+  button, .btn { display:block; width:100%; padding:16px; border:0; border-radius:14px; background:var(--fg); color:#fff; font-size:18px; cursor:pointer; text-align:center; text-decoration:none; }
+  button:disabled { opacity:.6; cursor:default; }
+  .err { background:var(--err-bg); color:var(--err); padding:12px; border-radius:10px; margin-bottom:18px; font-size:15px; }
+  .center { text-align:center; padding-top:40px; }
+  .check { width:72px; height:72px; border-radius:50%; border:3px solid var(--ok); color:var(--ok); font-size:38px; line-height:66px; margin:0 auto 18px; }
+  .note { color:var(--muted); font-size:15px; margin:14px 0 26px; }
+  #done .note { margin:0 0 12px; line-height:1.5; }
+  #done .thanks { font-size:18px; color:var(--fg); margin:6px 0 16px; }
+  #done .msg { font-size:16px; color:var(--fg); word-break:break-word; }
+  #done .small { font-size:14px; margin-top:22px; }
+  [hidden] { display:none !important; }
+</style>
+</head><body><main class="box">
+<h1>Голубой огонёк</h1>
+<p class="mail" id="mail"></p>
+<p role="status" id="status">Загружаем тариф…</p>
+<form id="pay" hidden>
+  <p class="lbl">Валюта</p><div id="opts" class="opts"></div>
+  <p class="lbl">Способ оплаты</p><div id="methods" class="opts small"></div>
+  <label for="promo">Промокод (если есть)</label>
+  <input type="text" id="promo" maxlength="36" autocomplete="off">
+  <button type="submit" id="go">Создать счёт</button>
+</form>
+<a id="payment" class="btn" hidden>Перейти к оплате</a>
+<p><a href="https://t.me/deepmindco_bot">Вернуться в бот</a></p>
+</main><script>
+const SIGNS = { RUB:'₽', EUR:'€', USD:'$' };
+const wantCur = 'RUB';
+function $(id) { return document.getElementById(id); }
+function ask(p) {
+  return new Promise((resolve,reject) => google.script.run.withSuccessHandler(resolve)
+    .withFailureHandler(reject).checkoutApi(p));
+}
+async function start(loc) {
+  const p = loc.parameter;
+  const email = (p.email || '').replace(/ /g,'+').trim();
+  const order = {email,uid:p.uid || '',tid:p.tid || '',tariff:p.tariff || '',offer:p.offer || ''};
+  $('mail').textContent = [p.tariff ? 'Тариф ' + p.tariff + ' ₽' : '', email].filter(Boolean).join(' · ');
+  if (!email || !/^\d{3,15}$/.test(order.tid)) {
+    $('status').textContent = 'Откройте кнопку тарифа в боте после регистрации.'; return;
+  }
+  if (p.done) {
+    const check = await ask({...order, api:'check'});
+    $('status').textContent = check.paid ? 'Оплата подтверждена. Доступ придёт в бот.' :
+      'Ожидаем подтверждения от Lava. Статус обновится в боте.';
+    return;
+  }
+  const d = await ask({...order,api:'prices'});
+  if (!d.ok || !d.prices.length) {
+    $('status').textContent = d.message || 'Продажи этого тарифа пока недоступны.'; return;
+  }
+  renderPrices(d.prices);
+  $('status').textContent = p.failed ? 'Оплата не прошла. Можно выбрать другой способ и повторить.' : '';
+  $('pay').hidden = false;
+  $('pay').onsubmit = async ev => {
+    ev.preventDefault(); $('go').disabled = true; $('status').textContent = 'Создаём счёт…';
+    try {
+      const form = new FormData(ev.target);
+      const inv = await ask({...order,api:'invoice',cur:form.get('cur'),method:form.get('method'),promo:$('promo').value.trim()});
+      if (!inv.ok) { $('status').textContent = inv.message || 'Попробуйте ещё раз.'; return; }
+      $('payment').href = inv.paymentUrl;
+      $('payment').hidden = false;
+      $('pay').hidden = true;
+      $('status').textContent = 'Счёт готов.';
+    } catch (_) { $('status').textContent = 'Нет связи. Попробуйте ещё раз.'; }
+    finally { $('go').disabled = false; }
+  };
+}
+google.script.url.getLocation(loc => start(loc).catch(() => {
+  $('status').textContent = 'Не удалось загрузить оплату. Откройте ссылку ещё раз.';
+}));
+function renderPrices(prices) {
+  var checked = (document.querySelector('input[name=cur]:checked') || {}).value || wantCur;
+  if (!prices.some(function (p) { return p.currency === checked; })) checked = prices[0].currency;
+  var box = $('opts');
+  box.innerHTML = '';
+  prices.forEach(function (p) {
+    var label = document.createElement('label');
+    label.className = 'opt';
+    var input = document.createElement('input');
+    input.type = 'radio'; input.name = 'cur'; input.value = p.currency; input.checked = p.currency === checked;
+    var span = document.createElement('span');
+    var sum = p.amount != null && p.amount !== '' ? Number(p.amount).toLocaleString('ru-RU') + ' ' : '';
+    span.textContent = sum + (SIGNS[p.currency] || p.currency);
+    label.appendChild(input); label.appendChild(span); box.appendChild(label);
+    input.addEventListener('change', renderMethods);
+  });
+  renderMethods();
+}
+
+function renderMethods() {
+  // Способы оплаты для выбранной валюты: '' — карта, SBP — СБП (рубли), PAYPAL — PayPal (доллары и евро)
+  var METHODS = {
+    RUB: [['', 'Картой'], ['SBP', 'СБП']],
+    USD: [['', 'Картой'], ['PAYPAL', 'PayPal']],
+    EUR: [['', 'Картой'], ['PAYPAL', 'PayPal']]
+  };
+  var cur = (document.querySelector('input[name=cur]:checked') || {}).value || 'RUB';
+  var list = METHODS[cur] || [['', 'Картой']];
+  var was = (document.querySelector('input[name=method]:checked') || {}).value || '';
+  if (!list.some(function (m) { return m[0] === was; })) was = '';
+  var box = $('methods');
+  box.innerHTML = '';
+  list.forEach(function (m) {
+    var label = document.createElement('label');
+    label.className = 'opt';
+    var input = document.createElement('input');
+    input.type = 'radio'; input.name = 'method'; input.value = m[0]; input.checked = m[0] === was;
+    var span = document.createElement('span');
+    span.textContent = m[1];
+    label.appendChild(input); label.appendChild(span); box.appendChild(label);
+  });
+}
+
+</script></body></html>
+
