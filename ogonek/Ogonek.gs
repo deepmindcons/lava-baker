@@ -5,8 +5,13 @@ const PUZZLEBOT_TOKEN = cfg.PUZZLEBOT_TOKEN || '';
 const SECRET = cfg.SECRET || '';
 const BOT_URL = 'https://t.me/deepmindco_bot';
 const REG_SHEET = 'PuzzleBot';
-const TARIFFS = ['1500', '2500', '3500'].map(name => ({
-  name, offer: (cfg['OFFER_' + name] || '').trim(), sheet: REG_SHEET,
+const DEFAULT_OFFERS = {
+  '1500': '83543edb-069d-4091-97ea-78e793816a44',
+  '2500': '408ff6dc-788e-41a1-a10e-68ccf1ae346a',
+  '3500': '34337306-4198-41f6-8941-0579900969d9'
+};
+const TARIFFS = Object.entries(DEFAULT_OFFERS).map(([name, defaultOffer]) => ({
+  name, offer: (cfg['OFFER_' + name] || '').trim() || defaultOffer, sheet: REG_SHEET,
   command: (cfg['COMMAND_' + name] || cfg.ACCESS_COMMAND || '').trim()
 }));
 function tariffByOffer_(id) {
@@ -29,9 +34,11 @@ function install_() {
   for (const name of ['Итоги','PuzzleBot','Lava.top','Счета','Лог']) {
     if (!ss.getSheetByName(name)) throw new Error('Откройте таблицу «Огонек 2026». Отсутствует лист ' + name);
   }
-  if (!LAVA_API_KEY || !PUZZLEBOT_TOKEN || TARIFFS.some(t => !t.command || !t.offer) ||
-      new Set(TARIFFS.map(t => t.offer)).size !== TARIFFS.length) {
-    throw new Error('Укажите ключ Lava, токен PuzzleBot, три разных ID цен и команды доступа в свойствах скрипта.');
+  if (!LAVA_API_KEY || !PUZZLEBOT_TOKEN || TARIFFS.some(t => !t.command)) {
+    throw new Error('Укажите ключ Lava, токен PuzzleBot и команды доступа в свойствах скрипта.');
+  }
+  if (new Set(TARIFFS.map(t => t.offer)).size !== TARIFFS.length) {
+    throw new Error('Каждому тарифу нужен отдельный ID цены Lava. Проверьте свойства OFFER_1500, OFFER_2500 и OFFER_3500.');
   }
   const catalog = lavaOffers_();
   for (const t of TARIFFS) {
