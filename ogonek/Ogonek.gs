@@ -17,6 +17,7 @@ const cfg = Object.assign({}, PropertiesService.getScriptProperties().getPropert
 const LAVA_API_KEY = cfg.LAVA_API_KEY || '';
 const PUZZLEBOT_TOKEN = cfg.PUZZLEBOT_TOKEN || '';
 const SECRET = cfg.SECRET || '';
+const CHECKOUT_URL = 'https://deepmindcons.github.io/lava-baker/ogonek/';
 const BOT_URL = 'https://t.me/deepmindco_bot';
 const REG_SHEET = 'PuzzleBot';
 const DEFAULT_OFFERS = {
@@ -47,11 +48,6 @@ function onOpen() {
 
 function showBotLinks_() {
   const ui = SpreadsheetApp.getUi();
-  const url = ScriptApp.getService().getUrl();
-  if (!url || !/^https:\/\/script\.google\.com\/[\w\/-]+\/exec$/.test(url)) {
-    ui.alert('Сначала разверните этот проект как веб-приложение. После этого снова откройте ссылки для кнопок.');
-    return;
-  }
   const name = String(cfg.EMAIL_VARIABLE || 'email_ogonek').trim();
   if (!name || /[{}&#?\s]/.test(name)) {
     ui.alert('Впишите в EMAIL_VARIABLE имя переменной почты без пробелов и скобок.');
@@ -59,7 +55,7 @@ function showBotLinks_() {
   }
   const page = HtmlService.createHtmlOutput('<style>body{font:15px Arial,sans-serif}label,textarea{display:block}textarea{width:98%;margin:5px 0 14px}p{margin-top:0}</style><p>Скопируйте каждый адрес целиком в URL соответствующей кнопки.</p>');
   for (const t of TARIFFS) {
-    const link = url + '?tariff=' + t.name +
+    const link = CHECKOUT_URL + '?tariff=' + t.name +
       '&uid={{USERNAME_TEXT}}&tid={{USER_ID_TEXT}}&email={{' + name + '}}';
     page.append('<label>' + t.name + ' ₽<textarea readonly rows="3" onclick="this.select()">');
     page.appendUntrusted(link);
@@ -299,17 +295,11 @@ function returnUrls_(email, uid, offerId, tid) {
   // новый счёт должен знать его Telegram ID, иначе после оплаты некому отправить доступ
   const q = 'email=' + encodeURIComponent(email) + '&uid=' + encodeURIComponent(uid) +
             '&offer=' + encodeURIComponent(offerId) + (tid ? '&tid=' + encodeURIComponent(tid) : '');
-  const PAY_PAGE_URL = ScriptApp.getService().getUrl();
-  const urls = {};
-  if (PAY_PAGE_URL) {
-    const base = PAY_PAGE_URL.replace(/[?#].*$/, '');
-    urls.successful_return_url = base + '?done=1&' + q;
-    urls.failure_return_url = base + '?failed=1&' + q;
-  } else {
-    urls.successful_return_url = BOT_URL;
-  }
-  if (BOT_URL) urls.cancel_return_url = BOT_URL;
-  return urls;
+  return {
+    successful_return_url: CHECKOUT_URL + '?done=1&' + q,
+    failure_return_url: CHECKOUT_URL + '?failed=1&' + q,
+    cancel_return_url: BOT_URL
+  };
 }
 
 /** Счёт для человека: повторно использует неоплаченный счёт за последние 12 часов. */
