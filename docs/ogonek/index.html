@@ -94,7 +94,7 @@ function api(params) {
   params.tariff = tariff;
   params.offer = offer;
   var u = SCRIPT_URL + '?' + new URLSearchParams(params).toString();
-  return fetch(u, { redirect: 'follow', cache: 'no-store', credentials: 'omit' }).then(function (r) { return r.json(); });
+  return fetch(u, { redirect: 'follow', cache: 'no-store', credentials: 'omit', keepalive: params.api === 'check' }).then(function (r) { return r.json(); });
 }
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
 
@@ -180,7 +180,12 @@ function showForm(error) {
     $('go').disabled = true;
     $('go').textContent = 'Создаём оплату…';
     api({ api: 'invoice', uid: uid, tid: tid, email: email, cur: cur, promo: promo, method: method }).then(function (d) {
-      if (d && d.ok && /^https:\/\//i.test(d.paymentUrl || '')) { location.href = d.paymentUrl; return; }
+      if (d && d.ok && /^https:\/\//i.test(d.paymentUrl || '')) {
+        // При полной скидке Lava может подтвердить счёт ещё до перехода.
+        if (promo) api({ api: 'check', email: email }).catch(function () {});
+        location.href = d.paymentUrl;
+        return;
+      }
       fail((d && d.message) || 'Не получилось создать оплату. Попробуйте ещё раз.');
     }, function () { fail('Нет связи. Проверьте интернет и попробуйте ещё раз.'); });
   });
