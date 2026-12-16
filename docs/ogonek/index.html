@@ -52,7 +52,7 @@ const SIGNS = { RUB:'₽', EUR:'€', USD:'$' };
 const wantCur = 'RUB';
 function $(id) { return document.getElementById(id); }
 // Публичный URL развёртывания Apps Script таблицы «Огонек 2026».
-const SCRIPT_URL = '';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxpf3g-NPM5os6fp9ExZnOZR_gjW6IVABIDGUEU1kEfIKt_e2aaUh6H66_r111n8VF-/exec';
 async function ask(params) {
   const url = new URL(SCRIPT_URL);
   url.search = new URLSearchParams(params).toString();
