@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<base target="_top"><title>Голубой огонёк · Оплата</title>
+<meta name="referrer" content="no-referrer">
+<title>Оплата — Голубой огонёк</title>
 <style>
-  :root { --fg:#213e68; --muted:#666; --line:#ddd; --bg:#fff; --err-bg:#fdecec; --err:#a11; --ok:#2a9d74; }
+  :root { --fg:#111; --muted:#666; --line:#ddd; --bg:#fff; --err-bg:#fdecec; --err:#a11; --ok:#2a9d74; }
   * { box-sizing: border-box; }
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--fg); }
   .box { max-width:420px; margin:0 auto; padding:32px 16px 40px; }
@@ -34,74 +34,158 @@
   #done .small { font-size:14px; margin-top:22px; }
   [hidden] { display:none !important; }
 </style>
-</head><body><main class="box">
-<h1>Голубой огонёк</h1>
-<p class="mail" id="mail"></p>
-<p role="status" id="status">Загружаем тариф…</p>
-<form id="pay" hidden>
-  <p class="lbl">Валюта</p><div id="opts" class="opts"></div>
-  <p class="lbl">Способ оплаты</p><div id="methods" class="opts small"></div>
-  <label for="promo">Промокод (если есть)</label>
-  <input type="text" id="promo" maxlength="36" autocomplete="off">
-  <button type="submit" id="go">Создать счёт</button>
-</form>
-<a id="payment" class="btn" hidden>Перейти к оплате</a>
-<p><a href="https://t.me/deepmindco_bot">Вернуться в бот</a></p>
-</main><script>
-const SIGNS = { RUB:'₽', EUR:'€', USD:'$' };
-const wantCur = 'RUB';
-function $(id) { return document.getElementById(id); }
-// Публичный URL развёртывания Apps Script таблицы «Огонек 2026».
+</head>
+<body>
+<div class="box">
+
+  <!-- Выбор валюты и промокода -->
+  <form id="pay" hidden>
+    <h1>Оплата</h1>
+    <p class="mail" id="mail"></p>
+    <div class="err" id="err" hidden></div>
+    <p class="lbl">Валюта</p>
+    <div class="opts" id="opts"><div class="skel"></div><div class="skel"></div></div>
+    <p class="lbl">Способ оплаты</p>
+    <div class="opts small" id="methods"></div>
+    <p class="lbl">Промокод (если есть)</p>
+    <input type="text" id="promo" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <button type="submit" id="go">Перейти к оплате</button>
+  </form>
+
+  <!-- После успешной оплаты -->
+  <div id="done" class="center" hidden>
+    <div class="check">✓</div>
+    <h1>Оплата прошла успешно</h1>
+    <p class="note thanks">Спасибо!</p>
+    <p class="note msg">Доступы придут на почту <b id="doneMail"></b>,<br>а также в течение 10 минут — в бот.</p>
+    <p class="note small">Эту страницу можно закрыть.</p>
+  </div>
+
+  <!-- Ошибка: нет почты в ссылке -->
+  <div id="bad" class="center" hidden>
+    <h1>Не удалось определить почту</h1>
+    <p class="note">Вернитесь в бот и введите почту ещё раз.</p>
+    <a class="btn botLink" href="#">Вернуться в бот</a>
+  </div>
+</div>
+
+<script>
+// ===== Настройки: впишите свои значения =====
+// Адрес веб-приложения Apps Script (…/exec)
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxpf3g-NPM5os6fp9ExZnOZR_gjW6IVABIDGUEU1kEfIKt_e2aaUh6H66_r111n8VF-/exec';
-async function ask(params) {
-  const url = new URL(SCRIPT_URL);
-  url.search = new URLSearchParams(params).toString();
-  const response = await fetch(url, {cache:'no-store', credentials:'omit'});
-  if (!response.ok) throw new Error('Не удалось связаться с обработчиком оплаты.');
-  return response.json();
+// Ссылка на бота (для кнопки «Вернуться в бот» при ошибке)
+var BOT_URL = 'https://t.me/deepmindco_bot';
+// ============================================
+
+var q = new URLSearchParams(location.search);
+var email = (q.get('email') || '').replace(/ /g, '+').trim().toLowerCase();
+var uid = q.get('uid') || '';
+// Числовой Telegram ID (из бота) — по нему скрипт после оплаты сам запускает выдачу доступа
+var tid = (q.get('tid') || '').trim();
+var offer = q.get('offer') || '';
+var tariff = q.get('tariff') || '';
+var priceKey = 'ogonek_prices_' + (tariff || offer);
+var wantCur = (q.get('cur') || 'RUB').toUpperCase();
+var SIGNS = { RUB: '₽', USD: '$', EUR: '€' };
+var botUrl = /^https?:\/\//.test(BOT_URL) ? BOT_URL : '';
+
+function $(id) { return document.getElementById(id); }
+function api(params) {
+  params.tariff = tariff;
+  params.offer = offer;
+  var u = SCRIPT_URL + '?' + new URLSearchParams(params).toString();
+  return fetch(u, { redirect: 'follow', cache: 'no-store', credentials: 'omit' }).then(function (r) { return r.json(); });
 }
-async function start() {
-  if (!SCRIPT_URL) {
-    $('status').textContent = 'Приём оплат пока не открыт.';
-    return;
+function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+
+document.querySelectorAll('.botLink').forEach(function (a) { if (botUrl) a.href = botUrl; else a.hidden = true; });
+
+var validEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) && email.indexOf('{{') < 0;
+
+if (!validEmail) {
+  $('bad').hidden = false;
+} else if (q.get('done')) {
+  showDone();
+} else {
+  showForm(q.get('failed') ? 'Оплата не прошла. Попробуйте ещё раз, используя другую карту или другую валюту.' : '');
+}
+
+// Проверяем статус на сервере, прежде чем показать подтверждение.
+function showDone() {
+  var done = $('done');
+  var heading = done.querySelector('h1');
+  var success = heading.textContent;
+  var details = done.querySelectorAll('.check, .note');
+  details.forEach(function (el) { el.hidden = true; });
+  heading.textContent = 'Проверяем оплату…';
+  done.hidden = false;
+  $('doneMail').textContent = email;
+  function check(attempt) {
+    api({ api: 'check', email: email }).then(function (result) {
+      if (result.ok && result.paid) {
+        heading.textContent = success;
+        details.forEach(function (el) { el.hidden = false; });
+        return;
+      }
+      retry(attempt);
+    }, function () { retry(attempt); });
   }
-  const p = Object.fromEntries(new URLSearchParams(location.search));
-  const email = (p.email || '').replace(/ /g,'+').trim();
-  const order = {email,uid:p.uid || '',tid:p.tid || '',tariff:p.tariff || '',offer:p.offer || ''};
-  $('mail').textContent = [p.tariff ? 'Тариф ' + p.tariff + ' ₽' : '', email].filter(Boolean).join(' · ');
-  if (!email || !/^\d{3,15}$/.test(order.tid)) {
-    $('status').textContent = 'Откройте кнопку тарифа в боте после регистрации.'; return;
+  function retry(attempt) {
+    if (attempt < 3) {
+      setTimeout(function () { check(attempt + 1); }, 4000);
+    } else {
+      heading.textContent = 'Ожидаем подтверждения оплаты. Проверьте сообщения в боте.';
+    }
   }
-  if (p.done) {
-    const check = await ask({...order, api:'check'});
-    $('status').textContent = check.paid ? 'Оплата подтверждена. Доступ придёт в бот.' :
-      'Ожидаем подтверждения от Lava. Статус обновится в боте.';
-    return;
-  }
-  const d = await ask({...order,api:'prices'});
-  if (!d.ok || !d.prices.length) {
-    $('status').textContent = d.message || 'Продажи этого тарифа пока недоступны.'; return;
-  }
-  renderPrices(d.prices);
-  $('status').textContent = p.failed ? 'Оплата не прошла. Можно выбрать другой способ и повторить.' : '';
+  check(0);
+}
+
+// ---------- форма выбора
+function showForm(error) {
   $('pay').hidden = false;
-  $('pay').onsubmit = async ev => {
-    ev.preventDefault(); $('go').disabled = true; $('status').textContent = 'Создаём счёт…';
-    try {
-      const form = new FormData(ev.target);
-      const inv = await ask({...order,api:'invoice',cur:form.get('cur'),method:form.get('method'),promo:$('promo').value.trim()});
-      if (!inv.ok) { $('status').textContent = inv.message || 'Попробуйте ещё раз.'; return; }
-      $('payment').href = inv.paymentUrl;
-      $('payment').hidden = false;
-      $('pay').hidden = true;
-      $('status').textContent = 'Счёт готов.';
-    } catch (_) { $('status').textContent = 'Нет связи. Попробуйте ещё раз.'; }
-    finally { $('go').disabled = false; }
-  };
+  $('mail').textContent = 'Почта: ' + email;
+  setError(error);
+  // Суммы берём только свежие из Lava. Сохранённые в браузере суммы — запасной вариант,
+  // если Lava не ответила (иначе после смены цен мелькали бы старые суммы).
+  var cached = store(priceKey);
+  // Кнопки валют показываем сразу (без сумм), чтобы можно было выбрать валюту, не дожидаясь Lava
+  (function () {
+    var list = null;
+    if (cached) { try { list = JSON.parse(cached); } catch (e) {} }
+    list = list && list.length ? list : [{ currency: 'RUB' }, { currency: 'USD' }, { currency: 'EUR' }];
+    renderPrices(list.map(function (p) { return { currency: p.currency }; }));
+  })();
+  function fallback() {
+    var list = null;
+    if (cached) { try { list = JSON.parse(cached); } catch (e) {} }
+    renderPrices(list && list.length ? list : [{ currency: 'RUB' }]);
+  }
+  api({ api: 'prices' }).then(function (d) {
+    var withSums = d && d.ok && d.prices && d.prices.length &&
+      d.prices.every(function (p) { return p.amount != null && p.amount !== ''; });
+    if (withSums) {
+      store(priceKey, JSON.stringify(d.prices));
+      renderPrices(d.prices);
+    } else {
+      fallback();
+    }
+  }, fallback);
+
+  $('pay').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var cur = (document.querySelector('input[name=cur]:checked') || {}).value || 'RUB';
+    var method = (document.querySelector('input[name=method]:checked') || {}).value || '';
+    var promo = $('promo').value.trim().toUpperCase();
+    setError('');
+    $('go').disabled = true;
+    $('go').textContent = 'Создаём оплату…';
+    api({ api: 'invoice', uid: uid, tid: tid, email: email, cur: cur, promo: promo, method: method }).then(function (d) {
+      if (d && d.ok && /^https:\/\//i.test(d.paymentUrl || '')) { location.href = d.paymentUrl; return; }
+      fail((d && d.message) || 'Не получилось создать оплату. Попробуйте ещё раз.');
+    }, function () { fail('Нет связи. Проверьте интернет и попробуйте ещё раз.'); });
+  });
 }
-start().catch(() => {
-  $('status').textContent = 'Не удалось загрузить оплату. Откройте ссылку ещё раз.';
-});
+
 function renderPrices(prices) {
   var checked = (document.querySelector('input[name=cur]:checked') || {}).value || wantCur;
   if (!prices.some(function (p) { return p.currency === checked; })) checked = prices[0].currency;
@@ -145,5 +229,12 @@ function renderMethods() {
   });
 }
 
-</script></body></html>
-
+function setError(text) { $('err').textContent = text; $('err').hidden = !text; }
+function fail(text) {
+  setError(text);
+  $('go').disabled = false;
+  $('go').textContent = 'Перейти к оплате';
+}
+</script>
+</body>
+</html>
